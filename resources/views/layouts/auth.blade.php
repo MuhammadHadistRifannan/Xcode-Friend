@@ -9,6 +9,14 @@
         body { background-color: #FAFAFA; } 
         
         /* Custom Animations */
+        @keyframes float {
+            0%, 100% { transform: translateY(0px) rotate(0deg); }
+            50% { transform: translateY(-15px) rotate(2deg); }
+        }
+        @keyframes float-slow {
+            0%, 100% { transform: translateY(0px) rotate(0deg) scale(1); }
+            50% { transform: translateY(-20px) rotate(-3deg) scale(1.05); }
+        }
         @keyframes fade-in-up {
             from { opacity: 0; transform: translateY(20px); }
             to { opacity: 1; transform: translateY(0); }
@@ -47,6 +55,8 @@
         .anim-pulse-slow { animation: pulse-laser 4s ease-in-out infinite; }
         .anim-flicker { animation: flicker 0.6s infinite; }
         
+        .animate-float { animation: float 6s ease-in-out infinite; }
+        .animate-float-slow { animation: float-slow 8s ease-in-out infinite; }
         .stagger-1 { animation-delay: 0.1s; }
         .stagger-2 { animation-delay: 0.3s; }
         .stagger-3 { animation-delay: 0.5s; }
@@ -57,6 +67,12 @@
     <!-- LEFT PANEL: BRANDING (Hidden on Mobile) -->
     <div class="hidden lg:flex lg:w-1/2 bg-gradient-to-bl from-[#7a0000] via-[#3a0000] to-black relative flex-col justify-between p-12 overflow-hidden">
         
+        <!-- Decorative subtle background elements (User's additions) -->
+        <div class="absolute inset-0 bg-[radial-gradient(circle_at_top_right,_var(--tw-gradient-stops))] from-red-600/20 via-transparent to-transparent z-0"></div>
+        <div class="absolute -top-[10%] -left-[10%] w-[50%] pt-[50%] bg-red-700/30 rounded-full mix-blend-multiply filter blur-[80px] animate-float opacity-70"></div>
+        <div class="absolute top-[20%] right-[10%] w-[30%] pt-[30%] bg-red-500/20 rounded-full mix-blend-overlay filter blur-[60px] animate-float-slow opacity-60"></div>
+        <div class="absolute bottom-[20%] right-[20%] w-[40%] pt-[40%] bg-black/10 rounded-full mix-blend-multiply filter blur-[100px] animate-float opacity-50" style="animation-delay: 2s;"></div>
+
         <!-- GLOWING RED LASER GRID -->
         <div class="absolute inset-0 z-0 pointer-events-none overflow-hidden mix-blend-screen">
             <!-- Glowing light leak at top right -->
@@ -132,6 +148,10 @@
             </p>
         </div>
 
+        <!-- Corner Image with subtle floating animation -->
+        <div class="absolute bottom-0 left-0 w-[85%] max-w-2xl z-10 pointer-events-none opacity-0 animate-fade-in-up stagger-2">
+            <img src="{{ asset('assets/img/corner-auth.png') }}" alt="Decoration" class="w-full h-auto object-contain animate-float drop-shadow-2xl">
+        </div>
     </div>
 
     <!-- RIGHT PANEL: AUTH FORM -->
