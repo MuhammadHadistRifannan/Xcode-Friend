@@ -32,3 +32,21 @@ test_*.php
 seed_*.php
 replace_avatars.*
 /scratch/
+
+# Local backups, session cookies, and temporary uploads
+cookie*.txt
+data.json
+uploads.tar
+uploads/
+database/backups/
+
+
+# Embedded pentest app (secrets & runtime output)
+/pentest-app/.env
+/pentest-app/data/
+
+# Local temporary / installer / briefing files
+image.png
+install.cmd
+*.pdf
+

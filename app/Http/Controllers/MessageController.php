@@ -31,21 +31,42 @@ class MessageController extends Controller
             $search = trim($request->input('search') ?? '');
 
             $friends = $this->friendService->getFriends($userId);
-
             $friendIds = $friends->pluck('id')->toArray();
-            $lastMessages = $this->messageService->getLastMessagesForFriends($userId, $friendIds);
-            $unreadCounts = $this->messageService->countUnreadBetweenMultiple($userId, $friendIds);
+            
+            // Get IDs of everyone we have exchanged messages with
+            $chattedUserIds = $this->messageService->getActiveConversationUserIds($userId);
+            
+            // Combine both lists (friends + non-friends we chatted with)
+            $allParticipantIds = array_unique(array_merge($friendIds, $chattedUserIds));
+            // Remove self just in case
+            $allParticipantIds = array_filter($allParticipantIds, fn($id) => $id != $userId);
+            
+            // Fetch the user models for non-friends
+            $nonFriendIds = array_diff($allParticipantIds, $friendIds);
+            $nonFriends = count($nonFriendIds) > 0 ? \App\Models\User::whereIn('id', $nonFriendIds)->get() : collect([]);
+            
+            $allParticipants = $friends->concat($nonFriends);
+
+            $lastMessages = $this->messageService->getLastMessagesForFriends($userId, $allParticipantIds);
+            $unreadCounts = $this->messageService->countUnreadBetweenMultiple($userId, $allParticipantIds);
 
             $conversations = [];
-            foreach ($friends as $friend) {
-                if ($search && stripos($friend->fullname, $search) === false && stripos($friend->username, $search) === false) {
+            foreach ($allParticipants as $participant) {
+                if ($search && stripos($participant->fullname, $search) === false && stripos($participant->username, $search) === false) {
+                    continue;
+                }
+                
+                $lastMsg = $lastMessages[$participant->id] ?? null;
+                
+                // If they are not a friend, they must have at least one message to be shown
+                if (!in_array($participant->id, $friendIds) && !$lastMsg) {
                     continue;
                 }
 
                 $conversations[] = [
-                    'user' => $friend,
-                    'lastMessage' => $lastMessages[$friend->id] ?? null,
-                    'unreadCount' => $unreadCounts[$friend->id] ?? 0,
+                    'user' => $participant,
+                    'lastMessage' => $lastMsg,
+                    'unreadCount' => $unreadCounts[$participant->id] ?? 0,
                 ];
             }
 
@@ -62,7 +83,7 @@ class MessageController extends Controller
                             'id' => $c['user']->id,
                             'name' => $c['user']->fullname ?? $c['user']->username,
                             'username' => $c['user']->username,
-                            'avatar_url' => $c['user']->avatar_url ?? null,
+                            'avatar_url' => \App\Models\User::avatarUrl($c['user']->avatar ?? null),
                             'initial' => strtoupper(substr($c['user']->fullname ?? $c['user']->username ?? 'U', 0, 1)),
                         ],
                         'last_message' => $c['lastMessage'] ? [
@@ -144,6 +165,7 @@ class MessageController extends Controller
                         'to_id' => (int) $recipientId,
                         'reply_to' => $result->reply_to ?? null,
                         'replied_message' => $result->replied_message ?? null,
+                        'replied_attachment' => $result->replied_attachment ?? null,
                         'replied_sender_name' => $result->replied_sender_name ?? null,
                     ]
                 ]);
@@ -202,64 +224,6 @@ class MessageController extends Controller
         }
     }
 
-    public function poll(int $userId): mixed
-    {
-        try {
-            $currentUserId = Auth::id();
-
-            $areBlocked = $this->friendService->areBlocked($currentUserId, $userId);
-            if ($areBlocked) {
-                return response()->json(['html' => '']);
-            }
-
-            $this->messageService->markConversationAsRead($currentUserId, $userId);
-
-            $messages = $this->messageService->getConversation($currentUserId, $userId);
-
-            $html = '';
-            foreach ($messages as $msg) {
-                $isMine = $msg->from_id == $currentUserId;
-                $time = \Carbon\Carbon::createFromTimestamp($msg->created)->format('H:i');
-                $readCheck = ($isMine && $msg->hasread) ? '<span class="read-check text-[10px] text-[#b71c1c]">&#10003;&#10003;</span>' : '';
-                $replyBlock = '';
-                if ($msg->reply_to && $msg->replied_message) {
-                    $replySenderClass = $isMine ? 'text-white/90' : 'text-[#b71c1c]';
-                    $replyBg = $isMine ? 'bg-white/15' : 'bg-gray-50';
-                    $replyBorder = $isMine ? 'border-white/40' : 'border-[#b71c1c]';
-                    $replyTextClass = $isMine ? 'text-white/70' : 'text-gray-500';
-                    $replyBlock = '<div class="mb-2 ' . $replyBg . ' rounded-lg px-3 py-2 border-l-[3px] ' . $replyBorder . '">'
-                        . '<p class="text-[10px] font-bold ' . $replySenderClass . '">' . e($msg->replied_sender_name) . '</p>'
-                        . '<p class="text-[10px] ' . $replyTextClass . ' truncate">' . e(\Illuminate\Support\Str::limit($msg->replied_message, 80)) . '</p>'
-                        . '</div>';
-                }
-                $bubbleClass = $isMine ? 'bg-[#b71c1c] text-white' : 'bg-white text-gray-900';
-                $justify = $isMine ? 'justify-end' : 'justify-start';
-                $timeAlign = $isMine ? 'justify-end' : 'justify-start';
-
-                $html .= '<div class="flex ' . $justify . ' mb-2">'
-                    . '<div class="max-w-[70%]">'
-                    . '<div class="chat-bubble ' . $bubbleClass . ' rounded-[14px] px-4 py-3 shadow-sm cursor-pointer select-none"'
-                    . ' data-id="' . $msg->id . '"'
-                    . ' data-from="' . $msg->from_id . '"'
-                    . ' data-message="' . e($msg->message) . '"'
-                    . ' onclick="showContextMenu(event, this)">'
-                    . $replyBlock
-                    . '<p class="text-sm whitespace-pre-wrap">' . e($msg->message) . '</p>'
-                    . '</div>'
-                    . '<div class="flex items-center gap-2 mt-1 ' . $timeAlign . '">'
-                    . '<p class="text-[10px] text-gray-400">' . $time . '</p>'
-                    . $readCheck
-                    . '</div>'
-                    . '</div>'
-                    . '</div>';
-            }
-
-            return response()->json(['html' => $html]);
-        } catch (\Exception $e) {
-            return response()->json(['html' => '']);
-        }
-    }
-
     public function markAsRead(int $userId): mixed
     {
         try {
@@ -271,35 +235,6 @@ class MessageController extends Controller
         }
     }
 
-    public function onlineStatus(int $userId): mixed
-    {
-        try {
-            $user = $this->accountRepo->findById($userId);
-
-            if (!$user) {
-                return response()->json(['online' => false, 'text' => 'Offline']);
-            }
-
-            $lastSeenValue = (int) ($user->last_seen ?? 0);
-            $lastLoginValue = (int) ($user->lastlogin ?? 0);
-            $effectiveLastSeen = $lastSeenValue > 0 ? $lastSeenValue : $lastLoginValue;
-            $isOnline = $effectiveLastSeen > 0 && (time() - $effectiveLastSeen) < 300;
-
-            $text = $isOnline
-                ? 'Online'
-                : ($effectiveLastSeen > 0
-                    ? 'Terakhir online ' . \Carbon\Carbon::createFromTimestamp($effectiveLastSeen)->diffForHumans()
-                    : 'Offline');
-
-            return response()->json([
-                'online' => $isOnline,
-                'text' => $text,
-            ]);
-        } catch (\Exception $e) {
-            return response()->json(['online' => false, 'text' => 'Offline']);
-        }
-    }
-
     public function updatePresence(Request $request): mixed
     {
         try {
@@ -307,7 +242,7 @@ class MessageController extends Controller
             $status = $request->input('status', 'online');
 
             if ($status === 'offline') {
-                $this->accountRepo->updateLastSeen($userId, time() - 600);
+                $this->accountRepo->updateLastSeen($userId, 0);
             } else {
                 $this->accountRepo->updateLastSeen($userId, time());
             }
@@ -318,7 +253,7 @@ class MessageController extends Controller
         }
     }
 
-    public function destroy(int $id): mixed
+    public function destroy(Request $request, int $id): mixed
     {
         try {
             $userId = Auth::id();
@@ -326,6 +261,9 @@ class MessageController extends Controller
             $message = $this->messageService->getById($id, $userId);
 
             if (!$message) {
+                if ($request->ajax() || $request->wantsJson()) {
+                    return response()->json(['status' => 'error', 'message' => 'Pesan tidak ditemukan.'], 404);
+                }
                 return $this->noCache(
                     redirect()->route('messages.index')->with('error', 'Pesan tidak ditemukan.')
                 );
@@ -333,10 +271,17 @@ class MessageController extends Controller
 
             $this->messageService->deleteForSelf($id, $userId);
 
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['status' => 'success', 'message_id' => $id]);
+            }
+
             return $this->noCache(
                 back()->with('success', 'Pesan berhasil dihapus.')
             );
         } catch (\Exception $e) {
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['status' => 'error', 'message' => 'Gagal menghapus pesan.'], 500);
+            }
             return $this->noCache(
                 redirect()->back()->with('error', 'Gagal menghapus pesan.')
             );
@@ -371,7 +316,7 @@ class MessageController extends Controller
         }
     }
 
-    public function deleteForEveryone($id): mixed
+    public function deleteForEveryone(Request $request, $id): mixed
     {
         try {
             $userId = Auth::id();
@@ -379,23 +324,36 @@ class MessageController extends Controller
             $message = $this->messageService->getById($id, $userId);
 
             if (!$message) {
+                if ($request->ajax() || $request->wantsJson()) {
+                    return response()->json(['status' => 'error', 'message' => 'Pesan tidak ditemukan.'], 404);
+                }
                 return $this->noCache(
                     redirect()->route('messages.index')->with('error', 'Pesan tidak ditemukan.')
                 );
             }
 
-            if ($message->from_id !== $userId) {
+            if ((int) $message->from_id !== (int) $userId) {
+                if ($request->ajax() || $request->wantsJson()) {
+                    return response()->json(['status' => 'error', 'message' => 'Anda hanya bisa menghapus pesan yang dikirim.'], 403);
+                }
                 return $this->noCache(
                     back()->with('error', 'Anda hanya bisa menghapus pesan yang dikirim.')
                 );
             }
 
-            $this->messageService->deleteForEveryone($id, $userId);
+            $this->messageService->deleteForEveryone((int) $id, $userId);
+
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['status' => 'success', 'message_id' => (int) $id]);
+            }
 
             return $this->noCache(
                 back()->with('success', 'Pesan berhasil dihapus untuk semua.')
             );
         } catch (\Exception $e) {
+            if ($request->ajax() || $request->wantsJson()) {
+                return response()->json(['status' => 'error', 'message' => 'Gagal menghapus pesan.'], 500);
+            }
             return $this->noCache(
                 redirect()->back()->with('error', 'Gagal menghapus pesan.')
             );

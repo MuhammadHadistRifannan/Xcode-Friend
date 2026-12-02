@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Events\MessageSent;
 use App\Events\MessageRead;
+use App\Events\MessageDeleted;
 use App\Events\NotificationCreated;
 use App\Repositories\Contracts\MessageRepositoryInterface;
 use App\Repositories\Contracts\NotificationRepositoryInterface;
@@ -34,8 +35,12 @@ class MessageService
     public function send(int $senderId, int $recipientId, ?string $subject, ?string $message, ?int $replyTo = null, ?string $attachment = null): object
     {
         $safeMessage = $message ?? '';
-        $isSpam = !empty($safeMessage) && $this->spamService->recordThisPosting($senderId, $safeMessage);
+        $isSpam = $this->spamService->recordThisPosting($senderId, $safeMessage, $attachment);
         if ($isSpam) {
+            if (!empty($attachment)) {
+                \Illuminate\Support\Facades\Storage::disk('public')->delete($attachment);
+            }
+
             return (object) [
                 'id' => 0,
                 'from_id' => $senderId,
@@ -98,7 +103,7 @@ class MessageService
                 'subject' => $subject ?? '',
                 'message' => $safeMessage,
                 'attachment' => $attachment,
-                'attachment_url' => $attachment ? '/storage/' . $attachment : null,
+                'attachment_url' => $attachment ? asset('uploads/' . $attachment) : null,
                 'created' => $now,
                 'hasread' => 0,
                 'reply_to' => $replyTo,
@@ -114,10 +119,11 @@ class MessageService
             $repliedMsg = DB::table('jcow_messages')
                 ->join('jcow_accounts', 'jcow_accounts.id', '=', 'jcow_messages.from_id')
                 ->where('jcow_messages.id', $replyTo)
-                ->select('jcow_messages.message', 'jcow_accounts.fullname as replied_sender_name')
+                ->select('jcow_messages.message', 'jcow_messages.attachment as replied_attachment', 'jcow_accounts.fullname as replied_sender_name')
                 ->first();
             if ($repliedMsg) {
                 $result->replied_message = $repliedMsg->message;
+                $result->replied_attachment = $repliedMsg->replied_attachment;
                 $result->replied_sender_name = $repliedMsg->replied_sender_name;
             }
         }
@@ -171,6 +177,11 @@ class MessageService
         return $this->messageRepo->getLastMessagesForFriends($userId, $friendIds);
     }
 
+    public function getActiveConversationUserIds(int $userId): array
+    {
+        return $this->messageRepo->getActiveConversationUserIds($userId);
+    }
+
     public function countUnreadBetweenMultiple(int $userId, array $friendIds): array
     {
         return $this->messageRepo->countUnreadBetweenMultiple($userId, $friendIds);
@@ -178,12 +189,48 @@ class MessageService
 
     public function deleteForSelf(int $messageId, int $userId): bool
     {
-        return $this->messageRepo->deleteForSelf($messageId, $userId);
+        $msg = $this->messageRepo->getById($messageId, $userId);
+        $deleted = $this->messageRepo->deleteForSelf($messageId, $userId);
+
+        if ($deleted && $msg) {
+            Cache::forget('unread:msg:' . $userId);
+            try {
+                broadcast(new MessageDeleted(
+                    (int) $messageId,
+                    (int) $userId,
+                    (int) ($msg->to_id == $userId ? $msg->from_id : $msg->to_id),
+                    'self'
+                ))->toOthers();
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Broadcast MessageDeleted gagal: ' . $e->getMessage());
+            }
+        }
+
+        return $deleted;
     }
 
     public function deleteForEveryone(int $messageId, int $userId): bool
     {
-        return $this->messageRepo->deleteForEveryone($messageId, $userId);
+        $msg = $this->messageRepo->getById($messageId, $userId);
+        $deleted = $this->messageRepo->deleteForEveryone($messageId, $userId);
+
+        if ($deleted && $msg) {
+            $recipientId = (int) ($msg->from_id == $userId ? $msg->to_id : $msg->from_id);
+            Cache::forget('unread:msg:' . $userId);
+            Cache::forget('unread:msg:' . $recipientId);
+            try {
+                broadcast(new MessageDeleted(
+                    (int) $messageId,
+                    (int) $userId,
+                    $recipientId,
+                    'everyone'
+                ))->toOthers();
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Broadcast MessageDeleted gagal: ' . $e->getMessage());
+            }
+        }
+
+        return $deleted;
     }
 
     public function deleteConversation(int $userId, int $otherId): bool

@@ -52,22 +52,22 @@ Route::get('/@{username}', [ProfileController::class, 'show'])->name('profile.sh
 // ==========================================
 // SEARCH ROUTES
 // ==========================================
-Route::get('/search', [SearchController::class, 'index'])->name('search.index');
-Route::get('/search/autocomplete', [SearchController::class, 'autocomplete'])->name('search.autocomplete');
+Route::middleware('module.active:SEARCH')->group(function () {
+    Route::get('/search', [SearchController::class, 'index'])->name('search.index');
+    Route::get('/search/autocomplete', [SearchController::class, 'autocomplete'])->name('search.autocomplete');
+});
 
 
 Route::middleware('auth')->group(function () {
-    // Messages
+    // Messages (Real-time via Laravel Reverb Private Channels)
     Route::get('/messages', [App\Http\Controllers\MessageController::class, 'index'])->name('messages.index');
     Route::get('/messages/conversation/{userId}', [App\Http\Controllers\MessageController::class, 'conversation'])->name('messages.conversation');
-    Route::get('/messages/poll/{userId}', [App\Http\Controllers\MessageController::class, 'poll'])->name('messages.poll');
     Route::post('/messages', [App\Http\Controllers\MessageController::class, 'store'])->middleware('throttle:60,1')->name('messages.store');
     Route::delete('/messages/{id}', [App\Http\Controllers\MessageController::class, 'destroy'])->name('messages.destroy');
     Route::post('/messages/bulk-delete', [App\Http\Controllers\MessageController::class, 'bulkDelete'])->middleware('throttle:30,1')->name('messages.bulkDelete');
     Route::get('/messages/unread-count', [App\Http\Controllers\MessageController::class, 'unreadCount'])->middleware('throttle:1000,1')->name('messages.unreadCount');
     Route::get('/messages/unread-counts', [App\Http\Controllers\MessageController::class, 'unreadCounts'])->middleware('throttle:1000,1')->name('messages.unreadCounts');
     Route::post('/messages/mark-read/{userId}', [App\Http\Controllers\MessageController::class, 'markAsRead'])->middleware('throttle:120,1')->name('messages.markAsRead');
-    Route::get('/messages/online-status/{userId}', [App\Http\Controllers\MessageController::class, 'onlineStatus'])->name('messages.onlineStatus');
     Route::post('/presence', [App\Http\Controllers\MessageController::class, 'updatePresence'])->middleware('throttle:120,1')->name('presence.update');
     Route::post('/messages/delete-for-everyone/{id}', [App\Http\Controllers\MessageController::class, 'deleteForEveryone'])->name('messages.deleteForEveryone');
 
@@ -93,7 +93,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/notifications/unread-count', [App\Http\Controllers\NotificationController::class, 'unreadCount'])->middleware('throttle:1000,1')->name('notifications.unreadCount');
 
     // Telusur (Browse Members)
-    Route::get('/telusur', [App\Http\Controllers\TelusurController::class, 'index'])->name('telusur.index');
+    Route::middleware('module.active:BROWSE')->get('/telusur', [App\Http\Controllers\TelusurController::class, 'index'])->name('telusur.index');
 });
 
 
@@ -147,10 +147,12 @@ Route::prefix('admin')->group(function () {
         // Members Management
         Route::get('/members', [\App\Http\Controllers\AdminMemberController::class, 'index'])->name('admin.members');
         Route::get('/members/{id}', [\App\Http\Controllers\AdminMemberController::class, 'show'])->name('admin.members.show');
+        Route::post('/members/{id}/approve', [\App\Http\Controllers\AdminMemberController::class, 'approveMember'])->name('admin.members.approve');
         Route::put('/members/{id}/role', [\App\Http\Controllers\AdminMemberController::class, 'updateRole'])->name('admin.members.role');
         Route::patch('/members/{id}/status', [\App\Http\Controllers\AdminMemberController::class, 'updateStatus'])->name('admin.members.status');
         Route::delete('/members/{id}/ban', [\App\Http\Controllers\AdminMemberController::class, 'banMember'])->name('admin.members.ban');
         Route::delete('/members/{id}', [\App\Http\Controllers\AdminMemberController::class, 'destroy'])->name('admin.members.destroy');
+        Route::post('/members/cleanup-orphans', [\App\Http\Controllers\AdminMemberController::class, 'cleanupOrphans'])->name('admin.members.cleanup-orphans');
         
         // Site Configuration
         Route::get('/site-configuration', [\App\Http\Controllers\AdminSettingsController::class, 'index'])->name('admin.site-config');
@@ -167,6 +169,8 @@ Route::prefix('admin')->group(function () {
         Route::post('/themes/update', [\App\Http\Controllers\AdminThemeController::class, 'update'])->name('admin.themes.update');
         Route::get('/themes/blocks', [\App\Http\Controllers\AdminBlockController::class, 'index'])->name('admin.themes.blocks');
         Route::post('/themes/blocks', [\App\Http\Controllers\AdminBlockController::class, 'update'])->name('admin.themes.blocks.update');
+        Route::post('/themes/blocks/upload', [\App\Http\Controllers\AdminBlockController::class, 'uploadImage'])->name('admin.themes.blocks.upload');
+        Route::post('/themes/blocks/delete-image', [\App\Http\Controllers\AdminBlockController::class, 'deleteImage'])->name('admin.themes.blocks.delete-image');
 
         Route::get('/user-roles', [\App\Http\Controllers\AdminController::class, 'userRoles'])->name('admin.user-roles');
         Route::post('/user-roles', [\App\Http\Controllers\AdminController::class, 'storeRole'])->name('admin.roles.store');
@@ -183,6 +187,17 @@ Route::prefix('admin')->group(function () {
         Route::get('/spam-logs', [\App\Http\Controllers\AdminSpamController::class, 'index'])->name('admin.spam-logs');
         Route::delete('/spam-logs/{id}', [\App\Http\Controllers\AdminSpamController::class, 'destroy'])->name('admin.spam-logs.destroy');
         Route::post('/spam-logs/clear', [\App\Http\Controllers\AdminSpamController::class, 'clear'])->name('admin.spam-logs.clear');
+
+        // AI Security Logs (Sanctum Webhook + Admin SOC Panel)
+        Route::get('/ai-security-logs', [\App\Http\Controllers\AdminAiSecurityLogController::class, 'index'])->name('admin.ai-security-logs');
+        Route::post('/ai-security-logs/block-ip', [\App\Http\Controllers\AdminAiSecurityLogController::class, 'blockIp'])->name('admin.ai-security-logs.block-ip');
+        Route::post('/ai-security-logs/unblock-ip', [\App\Http\Controllers\AdminAiSecurityLogController::class, 'unblockIp'])->name('admin.ai-security-logs.unblock-ip');
+        Route::patch('/ai-security-logs/{id}/status', [\App\Http\Controllers\AdminAiSecurityLogController::class, 'updateStatus'])->name('admin.ai-security-logs.status');
+        Route::post('/ai-security-logs/tokens', [\App\Http\Controllers\AdminAiSecurityLogController::class, 'generateToken'])->name('admin.ai-security-logs.tokens.store');
+        Route::delete('/ai-security-logs/tokens/{tokenId}', [\App\Http\Controllers\AdminAiSecurityLogController::class, 'revokeToken'])->name('admin.ai-security-logs.tokens.destroy');
+        Route::post('/ai-security-logs/simulate', [\App\Http\Controllers\AdminAiSecurityLogController::class, 'simulateWebhook'])->name('admin.ai-security-logs.simulate');
+        Route::delete('/ai-security-logs/{id}', [\App\Http\Controllers\AdminAiSecurityLogController::class, 'destroy'])->name('admin.ai-security-logs.destroy');
+        Route::post('/ai-security-logs/clear', [\App\Http\Controllers\AdminAiSecurityLogController::class, 'clear'])->name('admin.ai-security-logs.clear');
     });
 });
 
@@ -190,38 +205,43 @@ Route::prefix('admin')->group(function () {
 // ==========================================
 // 4. PAGES ROUTES
 // ==========================================
-Route::get('/pages', [PageController::class, 'index'])->name('pages.index');
-Route::get('/pages/{id}', [PageController::class, 'show'])->name('pages.show');
-Route::get('/pages/{page}/media/{type}', [PageController::class, 'media'])->name('pages.media');
-Route::get('/pages/{id}/followers', [PageController::class, 'followers'])->name('pages.followers');
+Route::middleware('module.active:PAGES')->group(function () {
+    Route::get('/pages', [PageController::class, 'index'])->name('pages.index');
 
-Route::middleware('auth')->group(function () {
-    Route::get('/pages/create', [PageController::class, 'create'])->name('pages.create');
-    Route::post('/pages', [PageController::class, 'store'])->name('pages.store');
-    Route::get('/pages/mine', [PageController::class, 'mine'])->name('pages.mine');
-    Route::get('/my-pages', [MyPageController::class, 'index'])->name('my-pages.index');
-    Route::get('/pages/{id}/edit', [PageController::class, 'edit'])->name('pages.edit');
-    Route::put('/pages/{id}', [PageController::class, 'update'])->name('pages.update');
-    Route::delete('/pages/{id}', [PageController::class, 'destroy'])->name('pages.destroy');
-    Route::post('/pages/{id}/like', [PageController::class, 'like'])->name('pages.like');
-    Route::delete('/pages/{id}/unlike', [PageController::class, 'unlike'])->name('pages.unlike');
-    Route::post('/pages/{id}/stream', [PageController::class, 'postStream'])->name('pages.stream');
+    Route::middleware('auth')->group(function () {
+        Route::get('/pages/create', [PageController::class, 'create'])->name('pages.create');
+        Route::post('/pages', [PageController::class, 'store'])->name('pages.store');
+        Route::get('/pages/mine', [PageController::class, 'mine'])->name('pages.mine');
+        Route::get('/my-pages', [MyPageController::class, 'index'])->name('my-pages.index');
+        Route::get('/pages/{id}/edit', [PageController::class, 'edit'])->name('pages.edit');
+        Route::put('/pages/{id}', [PageController::class, 'update'])->name('pages.update');
+        Route::delete('/pages/{id}', [PageController::class, 'destroy'])->name('pages.destroy');
+        Route::post('/pages/{id}/like', [PageController::class, 'like'])->name('pages.like');
+        Route::delete('/pages/{id}/unlike', [PageController::class, 'unlike'])->name('pages.unlike');
+        Route::post('/pages/{id}/stream', [PageController::class, 'postStream'])->name('pages.stream');
+    });
+
+    Route::get('/pages/{id}', [PageController::class, 'show'])->name('pages.show');
+    Route::get('/pages/{page}/media/{type}', [PageController::class, 'media'])->name('pages.media');
+    Route::get('/pages/{id}/followers', [PageController::class, 'followers'])->name('pages.followers');
 });
 
 // ==========================================
 // 5. VIDEOS ROUTES
 // ==========================================
-Route::get('/videos', [VideoController::class, 'publicIndex'])->name('videos.public');
-Route::get('/videos/{id}/watch', [VideoController::class, 'watch'])->name('videos.watch');
+Route::middleware('module.active:VIDEOS')->group(function () {
+    Route::get('/videos', [VideoController::class, 'publicIndex'])->name('videos.public');
+    Route::get('/videos/{id}/watch', [VideoController::class, 'watch'])->name('videos.watch');
 
-Route::middleware('auth')->group(function () {
-    Route::get('/videos/create', [VideoController::class, 'create'])->name('videos.create');
-    Route::post('/videos', [VideoController::class, 'store'])->name('videos.store');
-    Route::get('/video', [VideoController::class, 'index'])->name('video.index');
-    Route::get('/video/album/{id}/edit', [VideoController::class, 'editAlbum'])->name('video.album.edit');
-    Route::put('/video/album/{id}', [VideoController::class, 'updateAlbum'])->name('video.album.update');
-    Route::delete('/video/album/{id}', [VideoController::class, 'destroyAlbum'])->name('video.album.destroy');
-    Route::delete('/video/video/{id}', [VideoController::class, 'destroyVideo'])->name('video.video.destroy');
+    Route::middleware('auth')->group(function () {
+        Route::get('/videos/create', [VideoController::class, 'create'])->name('videos.create');
+        Route::post('/videos', [VideoController::class, 'store'])->name('videos.store');
+        Route::get('/video', [VideoController::class, 'index'])->name('video.index');
+        Route::get('/video/album/{id}/edit', [VideoController::class, 'editAlbum'])->name('video.album.edit');
+        Route::put('/video/album/{id}', [VideoController::class, 'updateAlbum'])->name('video.album.update');
+        Route::delete('/video/album/{id}', [VideoController::class, 'destroyAlbum'])->name('video.album.destroy');
+        Route::delete('/video/video/{id}', [VideoController::class, 'destroyVideo'])->name('video.video.destroy');
+    });
 });
 
 // ==========================================
@@ -236,23 +256,25 @@ Route::middleware('auth')->group(function () {
 // ==========================================
 // 7. PHOTOS ROUTES
 // ==========================================
-Route::get('/foto', [PhotoController::class, 'index'])->name('foto.index');
-Route::get('/foto/{id}', [PhotoController::class, 'show'])->name('foto.show');
+Route::middleware('module.active:PHOTOS')->group(function () {
+    Route::get('/foto', [PhotoController::class, 'index'])->name('foto.index');
+    Route::get('/foto/{id}', [PhotoController::class, 'show'])->name('foto.show');
 
-Route::middleware('auth')->group(function () {
-    Route::get('/photos/upload', [PhotoController::class, 'create'])->name('photos.upload');
-    Route::post('/photos/upload', [PhotoController::class, 'store'])->name('photos.store');
-    Route::get('/foto/album/{id}/edit', [PhotoController::class, 'editAlbum'])->name('foto.album.edit');
-    Route::put('/foto/album/{id}', [PhotoController::class, 'updateAlbum'])->name('foto.album.update');
-    Route::delete('/foto/album/{id}', [PhotoController::class, 'destroyAlbum'])->name('foto.album.destroy');
-    Route::put('/foto/photo/{id}', [PhotoController::class, 'updatePhoto'])->name('foto.photo.update');
-    Route::delete('/foto/photo/{id}', [PhotoController::class, 'destroyPhoto'])->name('foto.photo.destroy');
+    Route::middleware('auth')->group(function () {
+        Route::get('/photos/upload', [PhotoController::class, 'create'])->name('photos.upload');
+        Route::post('/photos/upload', [PhotoController::class, 'store'])->name('photos.store');
+        Route::get('/foto/album/{id}/edit', [PhotoController::class, 'editAlbum'])->name('foto.album.edit');
+        Route::put('/foto/album/{id}', [PhotoController::class, 'updateAlbum'])->name('foto.album.update');
+        Route::delete('/foto/album/{id}', [PhotoController::class, 'destroyAlbum'])->name('foto.album.destroy');
+        Route::put('/foto/photo/{id}', [PhotoController::class, 'updatePhoto'])->name('foto.photo.update');
+        Route::delete('/foto/photo/{id}', [PhotoController::class, 'destroyPhoto'])->name('foto.photo.destroy');
+    });
 });
 
 // ==========================================
 // 8. GROUPS ROUTES
 // ==========================================
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', 'module.active:GROUPS'])->group(function () {
     // Custom Browse & Mine
     Route::get('/groups/browse', [GroupController::class, 'browse'])->name('groups.browse');
     Route::get('/groups/mine', [GroupController::class, 'mine'])->name('groups.mine');
@@ -282,19 +304,22 @@ Route::middleware('auth')->group(function () {
 
     // Stream (Wall Post)
     Route::post('/groups/{id}/stream', [GroupController::class, 'postStream'])->name('groups.stream');
-    
-    // Reports
+
+    // CRUD Resource Utama
+    Route::resource('groups', GroupController::class);
+});
+
+// Common Interactions (Reports & Stream Interactions)
+Route::middleware('auth')->group(function () {
     Route::post('/report', [\App\Http\Controllers\ReportController::class, 'store'])->name('reports.store');
     
+    Route::get('/stream/{id}', [\App\Http\Controllers\StreamController::class, 'show'])->name('stream.show');
     Route::post('/stream/{id}/like', [LikeController::class, 'toggle'])->name('stream.like');
     Route::post('/stream/{id}/comment', [CommentController::class, 'store'])->name('stream.comment');
     Route::put('/stream/{id}', [\App\Http\Controllers\StreamController::class, 'update'])->name('stream.update');
     Route::delete('/stream/{id}', [\App\Http\Controllers\StreamController::class, 'destroy'])->name('stream.destroy');
     Route::put('/comment/{id}', [CommentController::class, 'update'])->name('comment.update');
     Route::delete('/comment/{id}', [CommentController::class, 'destroy'])->name('comment.destroy');
-
-    // CRUD Resource Utama
-    Route::resource('groups', GroupController::class);
 });
 
 // ==========================================
@@ -304,6 +329,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/desain-profil', [ProfileDesignController::class, 'index'])->name('desain-profil.index');
     Route::post('/desain-profil', [ProfileDesignController::class, 'save'])->name('desain-profil.save');
     Route::delete('/desain-profil/background', [ProfileDesignController::class, 'destroyBackground'])->name('desain-profil.destroy-bg');
+    Route::delete('/desain-profil/music', [ProfileDesignController::class, 'destroyMusic'])->middleware('module.active:MUSIC')->name('desain-profil.destroy-music');
 });
 
 // ==========================================
@@ -330,5 +356,7 @@ if (app()->environment('local')) {
         }
         return 'Akun ID 2 tidak ada di database! Coba ganti angka find(2) menjadi find(3).';
     });
+
+
 }
 

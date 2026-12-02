@@ -13,7 +13,11 @@ class TelusurController extends Controller
     public function __construct(
         private AccountRepositoryInterface $accountRepo,
         private BlockRepositoryInterface $blockRepo
-    ) {}
+    ) {
+        if (!\App\Helpers\ModuleHelper::isActive('BROWSE')) {
+            abort(404, 'Modul telusur sedang dinonaktifkan.');
+        }
+    }
 
     public function index(Request $request): mixed
     {
@@ -31,8 +35,19 @@ class TelusurController extends Controller
             $dbLocations = $this->accountRepo->getDistinctLocations($userId);
             $allProvinces = config('provinces.list', []);
 
+            $locationMap = [
+                'Daerah Istimewa Yogyakarta' => 'DI Yogyakarta',
+                'Daerah Khusus Ibukota Jakarta' => 'DKI Jakarta',
+                'Nanggroe Aceh Darussalam' => 'Aceh',
+                'Jawa Selatan' => 'Jawa Barat',
+            ];
+
+            $normalizedDbLocations = collect($dbLocations)
+                ->map(fn($loc) => $locationMap[$loc] ?? $loc)
+                ->filter(fn($loc) => !empty($loc) && $loc !== 'Jawa Selatan');
+
             $locations = collect($allProvinces)
-                ->merge($dbLocations)
+                ->merge($normalizedDbLocations)
                 ->unique()
                 ->sort()
                 ->values();

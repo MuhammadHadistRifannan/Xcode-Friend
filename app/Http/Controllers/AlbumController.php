@@ -17,7 +17,16 @@ class AlbumController extends Controller
         $q    = $request->get('q', '');
         $type = $request->get('type', 'photos'); // photos atau videos
 
-        $albums = Album::where('app', $type)
+        if (in_array($type, ['video', 'videos']) && !\App\Helpers\ModuleHelper::isActive('VIDEOS')) {
+            return response()->json([]);
+        }
+        if (in_array($type, ['photo', 'photos']) && !\App\Helpers\ModuleHelper::isActive('PHOTOS')) {
+            return response()->json([]);
+        }
+
+        $apps = in_array($type, ['video', 'videos']) ? ['video', 'videos'] : ['photos', 'photo'];
+
+        $albums = Album::whereIn('app', $apps)
             ->where('gid', $uid)
             ->when($q, fn($query) => $query->where('name', 'like', "%{$q}%"))
             ->orderBy('name')
@@ -34,14 +43,23 @@ class AlbumController extends Controller
     {
         $request->validate([
             'name' => 'required|string|max:150',
-            'type' => 'required|in:photos,video',
+            'type' => 'required|in:photos,photo,video,videos',
         ]);
+
+        if (in_array($request->type, ['video', 'videos']) && !\App\Helpers\ModuleHelper::isActive('VIDEOS')) {
+            abort(404, 'Modul video sedang dinonaktifkan.');
+        }
+        if (in_array($request->type, ['photos', 'photo']) && !\App\Helpers\ModuleHelper::isActive('PHOTOS')) {
+            abort(404, 'Modul foto sedang dinonaktifkan.');
+        }
+
+        $appType = in_array($request->type, ['video', 'videos']) ? 'video' : 'photos';
 
         $album = Album::create([
             'gid'         => auth()->id(),
             'name'        => $request->name,
             'description' => $request->description ?? '',
-            'app'         => $request->type,
+            'app'         => $appType,
             'var1'        => $request->privacy ?? 'public', // Menyimpan privasi di var1
         ]);
 
