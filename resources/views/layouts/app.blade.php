@@ -379,7 +379,13 @@
     <script src="https://cdn.jsdelivr.net/npm/laravel-echo@1/dist/echo.iife.js"></script>
     <script>
         var _isSecure = window.location.protocol === 'https:';
-        var _wsPort = {{ config('broadcasting.connections.reverb.options.port', 8080) }};
+        // Di produksi nginx mem-proxy /app/ dan /apps/ ke Reverb pada port yang sama
+        // dengan halaman (80/443), jadi browser harus memakai port halaman. REVERB_PORT
+        // adalah port internal server (8080) dan tidak terbuka ke publik.
+        // Di dev dengan Reverb terpisah (php artisan serve :8000, Reverb :8080) pakai config.
+        var _pagePort = window.location.port ? parseInt(window.location.port) : (_isSecure ? 443 : 80);
+        var _reverbPort = {{ (int) config('broadcasting.connections.reverb.options.port', 8080) }};
+        var _wsPort = (_pagePort === 80 || _pagePort === 443) ? _pagePort : _reverbPort;
         window.Echo = new Echo({
             broadcaster: 'pusher',
             key: '{{ config("broadcasting.connections.reverb.key") }}',
